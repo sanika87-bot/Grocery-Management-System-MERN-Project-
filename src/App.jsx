@@ -4,7 +4,16 @@ import AuthModal from "./components/AuthModal";
 import GroceryApp from "./components/GroceryApp";
 
 function App() {
-  const [authModal, setAuthModal] = useState(null);
+  // If the page was opened from a reset email, the link contains ?resetToken=...
+  const [resetToken, setResetToken] = useState(() =>
+    new URLSearchParams(window.location.search).get("resetToken")
+  );
+
+  const [authModal, setAuthModal] = useState(() =>
+    new URLSearchParams(window.location.search).get("resetToken")
+      ? "reset"
+      : null
+  );
 
   const [currentUser, setCurrentUser] = useState(() => {
     const savedUser = localStorage.getItem("graco_currentUser");
@@ -12,15 +21,28 @@ function App() {
     return savedUser ? JSON.parse(savedUser) : null;
   });
 
+  // Removes the token from the address bar and from state
+  const clearResetToken = () => {
+    setResetToken(null);
+    window.history.replaceState({}, "", window.location.pathname);
+  };
+
   const openLogin = () => {
+    clearResetToken();
     setAuthModal("login");
   };
 
   const openRegister = () => {
+    clearResetToken();
     setAuthModal("register");
   };
 
+  const openForgot = () => {
+    setAuthModal("forgot");
+  };
+
   const closeAuth = () => {
+    clearResetToken();
     setAuthModal(null);
   };
 
@@ -39,6 +61,7 @@ function App() {
   const handleLogout = () => {
     setCurrentUser(null);
     localStorage.removeItem("graco_currentUser");
+    localStorage.removeItem("graco_token");
   };
 
   const handleDemo = () => {
@@ -64,9 +87,11 @@ function App() {
 
       <AuthModal
         type={authModal}
+        resetToken={resetToken}
         onClose={closeAuth}
         onSwitchToLogin={openLogin}
         onSwitchToRegister={openRegister}
+        onSwitchToForgot={openForgot}
         onLogin={handleLogin}
         onRegister={handleRegister}
       />
