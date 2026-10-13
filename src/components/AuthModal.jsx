@@ -170,25 +170,23 @@ function AuthModal({
       <div className="bg-white rounded-2xl shadow-2xl p-8 max-w-md w-full mx-4 slide-in">
 
         {/* Header */}
-        <div className="flex justify-between items-start mb-6">
-
-          <div>
-            <h2 className="text-2xl font-bold text-gray-800">
-              {title}
-            </h2>
-
-            <p className="text-sm text-gray-500 mt-1">
-              {subtitle}
-            </p>
-          </div>
+        <div className="relative text-center mb-6">
 
           <button
             type="button"
             onClick={onClose}
-            className="text-gray-500 hover:text-gray-700"
+            className="absolute top-0 right-0 text-gray-500 hover:text-gray-700"
           >
             <i className="fas fa-times"></i>
           </button>
+
+          <h2 className="text-2xl font-bold text-gray-800 px-8">
+            {title}
+          </h2>
+
+          <p className="text-sm text-gray-500 mt-1 px-4">
+            {subtitle}
+          </p>
 
         </div>
 
