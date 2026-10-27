@@ -5,12 +5,13 @@ const jwt = require("jsonwebtoken");
 const { OAuth2Client } = require("google-auth-library");
 const User = require("../models/User");
 const sendEmail = require("../utils/sendEmail");
+const auth = require("../middleware/auth");
 
 const router = express.Router();
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 const makeToken = (user) =>
-  jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: "7d" });
+  jwt.sign({ id: user._id, name: user.name }, process.env.JWT_SECRET, { expiresIn: "7d" });
 
 // her dashboard uses user.id and user.name, so we send "id"
 const publicUser = (user) => ({ id: user._id, name: user.name, email: user.email });
@@ -157,6 +158,69 @@ router.post("/reset-password", async (req, res) => {
     await user.save();
 
     res.json({ message: "Password updated. You can now sign in." });
+  } catch (err) {
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// Profile management (needs a logged-in user)
+router.get("/me", auth, async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    res.json({
+      user: {
+        ...publicUser(user),
+        hasPassword: Boolean(user.password),
+        googleLinked: Boolean(user.googleId),
+        createdAt: user.createdAt,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+router.put("/profile", auth, async (req, res) => {
+  try {
+    const name = (req.body.name || "").trim();
+    if (!name) {
+      return res.status(400).json({ message: "Name is required" });
+    }
+    const user = await User.findByIdAndUpdate(req.user.id, { name }, { new: true });
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    // new token so the updated name shows up in share notifications
+    res.json({ token: makeToken(user), user: publicUser(user) });
+  } catch (err) {
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+router.put("/change-password", auth, async (req, res) => {
+  try {
+    const { currentPassword, newPassword } = req.body;
+    if (!newPassword || newPassword.length < 6) {
+      return res.status(400).json({ message: "New password must be at least 6 characters" });
+    }
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ message: "User not found" });
+    }
+    // Google-only accounts have no password yet, so they can set one directly
+    if (user.password) {
+      const match = await bcrypt.compare(currentPassword || "", user.password);
+      if (!match) {
+        // 400, not 401: the session is valid, only the typed password is wrong
+        return res.status(400).json({ message: "Current password is incorrect" });
+      }
+    }
+    user.password = await bcrypt.hash(newPassword, 10);
+    await user.save();
+    res.json({ message: "Password updated" });
   } catch (err) {
     res.status(500).json({ message: "Server error" });
   }

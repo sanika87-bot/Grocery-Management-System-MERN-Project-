@@ -1,16 +1,76 @@
-# React + Vite
+# Graco - Grocery Management System
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A MERN grocery app with five modules:
 
-Currently, two official plugins are available:
+1. **User Authentication & Profile** - sign up, log in, Google sign-in, password reset, edit profile
+2. **Grocery List Management** - lists and items with categories, quantities and priorities
+3. **Inventory, Budget & Expenses** - stock with expiry dates, monthly budget, expense tracking
+4. **Sharing, Collaboration & Notifications** - share lists as editor or viewer, assign items, reminders
+5. **AI Grocery Assistant** - recommendations, smart quantities, recipes, AI-generated lists, expiry and food-waste tips
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Requirements
 
-## React Compiler
+- Node.js 20 or newer
+- MongoDB running locally (or a MongoDB Atlas connection string)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Setup
 
-## Expanding the ESLint configuration
+```bash
+npm install
+cd backend
+npm install
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Create the environment files from the examples:
+
+- `backend/.env` from `backend/.env.example` - set `MONGO_URI` and a long random `JWT_SECRET`
+- `.env` from `.env.example` - optional, for Google sign-in
+
+Never commit the real `.env` files.
+
+## Run
+
+Start the backend (port 5000):
+
+```bash
+cd backend
+npm run dev
+```
+
+Start the frontend (port 5173) in a second terminal:
+
+```bash
+npm run dev
+```
+
+Open http://localhost:5173 and create an account.
+
+## Optional features
+
+| Feature | Setting |
+| --- | --- |
+| Google sign-in | `VITE_GOOGLE_CLIENT_ID` in `.env` and `GOOGLE_CLIENT_ID` in `backend/.env` (same OAuth Web client ID, with `http://localhost:5173` as an authorized JavaScript origin). The Google button is hidden until it is set. |
+| Password reset emails | `EMAIL_USER`, `EMAIL_PASS` and `SENDER_NAME` in `backend/.env` |
+| Claude AI suggestions | `ANTHROPIC_API_KEY` in `backend/.env` (model set by `AI_MODEL`). Without a key the AI assistant uses built-in rules. |
+
+## Project structure
+
+```
+backend/
+  server.js            Express app and routes
+  routes/              auth, lists, notifications, reminders, ai
+  controllers/         list, share, notification, reminder logic
+  models/              User, List, Notification, Reminder
+  middleware/          JWT auth, list access roles
+  services/            AI assistant (Claude + rule-based fallback)
+  jobs/                reminder scheduler
+src/
+  api/                 fetch helpers for each backend area
+  components/          React screens for each module
+  utils/               inventory, budget and expense storage
+```
+
+## Notes
+
+- Inventory, budget and expenses are stored in the browser (localStorage). See `docs/module3-api-contract.md` for the planned API.
+- `npm run lint` checks the frontend and `npm run build` creates a production build in `dist/`.

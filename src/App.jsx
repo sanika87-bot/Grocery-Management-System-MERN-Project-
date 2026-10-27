@@ -64,6 +64,12 @@ function App() {
     localStorage.removeItem("graco_token");
   };
 
+  // Profile changes (Module 1) update the saved user
+  const handleUserUpdate = (user) => {
+    setCurrentUser(user);
+    localStorage.setItem("graco_currentUser", JSON.stringify(user));
+  };
+
   const handleDemo = () => {
     alert("Demo module will be connected next.");
   };
@@ -73,6 +79,7 @@ function App() {
       <GroceryApp
         user={currentUser}
         onLogout={handleLogout}
+        onUserUpdate={handleUserUpdate}
       />
     );
   }

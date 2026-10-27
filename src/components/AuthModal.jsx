@@ -1,7 +1,10 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { GoogleLogin } from "@react-oauth/google";
 
 const API_URL = "http://localhost:5000/api/auth";
+
+// Google sign-in only shows when a client ID is configured in .env
+const GOOGLE_ENABLED = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
 
 const TITLES = {
   login: ["Welcome Back", "Sign in to manage your grocery lists"],
@@ -33,10 +36,12 @@ function AuthModal({
   const [loading, setLoading] = useState(false);
 
   // Clear messages when switching between cards
-  useEffect(() => {
+  const [shownType, setShownType] = useState(type);
+  if (type !== shownType) {
+    setShownType(type);
     setError("");
     setSuccess("");
-  }, [type]);
+  }
 
   // If no modal type is provided, don't display anything
   if (!type) {
@@ -216,7 +221,7 @@ function AuthModal({
         ) : (
           <>
             {/* Continue with Google - Sign In and Sign Up only */}
-            {(isLogin || isRegister) && (
+            {(isLogin || isRegister) && GOOGLE_ENABLED && (
               <>
                 <div className="flex justify-center mb-4">
                   <GoogleLogin
