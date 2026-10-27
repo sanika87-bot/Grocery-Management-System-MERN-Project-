@@ -1,23 +1,26 @@
 import { useEffect, useState } from "react";
-
+import {
+  getGroceryLists,
+  getGroceryList,
+  createGroceryList,
+  deleteGroceryList,
+  renameGroceryList,
+  addGroceryItem,
+  updateGroceryItem,
+  deleteGroceryItem,
+} from "../api/groceryApi";
 import Inventory from "./Inventory";
 import Budget from "./Budget";
 import Sharing from "./Sharing";
+import notificationApi from "../api/notificationApi";
 import Notifications from "./Notifications";
 import AIAssistant from "./AIAssistant";
+import Expenses from "./Expenses";
+import ModuleShell from "./ModuleShell";
+import Profile from "./Profile";
 
-function GroceryApp({ user, onLogout }) {
-  const [lists, setLists] = useState(() => {
-    const savedLists = localStorage.getItem("graco_lists");
-
-    if (!savedLists) {
-      return [];
-    }
-
-    const allLists = JSON.parse(savedLists);
-
-    return allLists.filter((list) => list.userId === user.id);
-  });
+function GroceryApp({ user, onLogout, onUserUpdate }) {
+  const [lists, setLists] = useState([]);
 
   const [showNewListForm, setShowNewListForm] = useState(false);
   const [listName, setListName] = useState("");
@@ -26,61 +29,53 @@ function GroceryApp({ user, onLogout }) {
   const [sharedList, setSharedList] = useState(null);
   const [currentView, setCurrentView] = useState("lists");
 
-  const [unreadNotificationCount, setUnreadNotificationCount] =
-    useState(() => {
-      const savedNotifications = localStorage.getItem(
-        "graco_notifications"
-      );
-
-      if (!savedNotifications) {
-        return 0;
-      }
-
-      const allNotifications = JSON.parse(savedNotifications);
-
-      return allNotifications.filter(
-        (notification) =>
-          notification.userId === user.id &&
-          !notification.read
-      ).length;
-    });
-
+  // Load lists from the API, and reload when coming back to the dashboard
+  // so changes made on other screens (sharing, assignments, AI) show up
   useEffect(() => {
-    const updateUnreadNotificationCount = () => {
-      const savedNotifications = localStorage.getItem(
-        "graco_notifications"
-      );
+    if (currentView !== "lists") {
+      return;
+    }
 
-      if (!savedNotifications) {
-        setUnreadNotificationCount(0);
-        return;
+    const loadGroceryLists = async () => {
+      try {
+        const data = await getGroceryLists();
+        setLists(data.lists || []);
+      } catch (error) {
+        console.error("Failed to load grocery lists:", error);
+        alert("Unable to load your grocery lists.");
       }
-
-      const allNotifications = JSON.parse(savedNotifications);
-
-      const unreadCount = allNotifications.filter(
-        (notification) =>
-          notification.userId === user.id &&
-          !notification.read
-      ).length;
-
-      setUnreadNotificationCount(unreadCount);
     };
 
-    updateUnreadNotificationCount();
+    void loadGroceryLists();
+  }, [currentView]);
+const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
 
-    window.addEventListener(
-      "storage",
-      updateUnreadNotificationCount
-    );
+useEffect(() => {
+  let isMounted = true;
 
-    return () => {
-      window.removeEventListener(
-        "storage",
-        updateUnreadNotificationCount
-      );
-    };
-  }, [user.id, currentView]);
+  const loadUnreadNotificationCount = async () => {
+    try {
+      const data = await notificationApi.getAll();
+
+      if (isMounted) {
+        const notifications = data.notifications || [];
+        const unreadCount = notifications.filter(
+          (notification) => !notification.read
+        ).length;
+
+        setUnreadNotificationCount(unreadCount);
+      }
+    } catch (error) {
+      console.error("Failed to load notification count:", error);
+    }
+  };
+
+  loadUnreadNotificationCount();
+
+  return () => {
+    isMounted = false;
+  };
+}, [user.id, currentView]);
 
   // ---------------------------------------------------------
   // Add Item Form
@@ -88,6 +83,7 @@ function GroceryApp({ user, onLogout }) {
 
   const [showAddItemForm, setShowAddItemForm] = useState(false);
   const [itemName, setItemName] = useState("");
+  const [editingItemId, setEditingItemId] = useState(null);
   const [itemCategory, setItemCategory] = useState("Fruits");
   const [itemQuantity, setItemQuantity] = useState("1");
   const [itemUnit, setItemUnit] = useState("pcs");
@@ -101,23 +97,19 @@ function GroceryApp({ user, onLogout }) {
   const [categoryFilter, setCategoryFilter] = useState("all");
 
   // ---------------------------------------------------------
-  // Save Lists
+  // Apply a list returned by the API (own list or shared list)
   // ---------------------------------------------------------
 
-  const saveLists = (updatedLists) => {
-    setLists(updatedLists);
+  const applyUpdatedList = (updatedList) => {
+    if (sharedList && sharedList.id === updatedList.id) {
+      setSharedList({ ...updatedList, permission: sharedList.permission });
+      return;
+    }
 
-    const allLists = JSON.parse(
-      localStorage.getItem("graco_lists") || "[]"
-    );
-
-    const otherUsersLists = allLists.filter(
-      (list) => list.userId !== user.id
-    );
-
-    localStorage.setItem(
-      "graco_lists",
-      JSON.stringify([...otherUsersLists, ...updatedLists])
+    setLists((previousLists) =>
+      previousLists.map((list) =>
+        list.id === updatedList.id ? updatedList : list
+      )
     );
   };
 
@@ -125,51 +117,78 @@ function GroceryApp({ user, onLogout }) {
   // Create New List
   // ---------------------------------------------------------
 
-  const createNewList = (e) => {
-    e.preventDefault();
+const createNewList = async (e) => {
+  e.preventDefault();
 
-    if (!listName.trim()) {
-      return;
-    }
+  if (!listName.trim()) {
+    return;
+  }
 
-    const newList = {
-      id: Date.now().toString(),
-      userId: user.id,
-      name: listName.trim(),
-      items: [],
-      createdAt: new Date().toISOString(),
-    };
+  try {
+    const data = await createGroceryList(listName.trim());
 
-    saveLists([...lists, newList]);
+    setLists((previousLists) => [
+      data.list,
+      ...previousLists,
+    ]);
 
     setListName("");
     setShowNewListForm(false);
-  };
+  } catch (error) {
+    console.error("Create grocery list error:", error);
+    alert(error.message || "Unable to create grocery list.");
+  }
+};
 
   // ---------------------------------------------------------
   // Delete List
   // ---------------------------------------------------------
 
-  const deleteList = (listId) => {
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this list and all its items?"
-    );
+  // ---------------------------------------------------------
+  // Rename List
+  // ---------------------------------------------------------
 
-    if (!confirmed) {
+  const renameList = async (list) => {
+    const newName = window.prompt("Rename list", list.name);
+
+    if (!newName || !newName.trim() || newName.trim() === list.name) {
       return;
     }
 
-    const updatedLists = lists.filter(
-      (list) => list.id !== listId
-    );
+    try {
+      const data = await renameGroceryList(list.id, newName.trim());
+      applyUpdatedList(data.list);
+    } catch (error) {
+      console.error("Rename grocery list error:", error);
+      alert(error.message || "Unable to rename grocery list.");
+    }
+  };
 
-    saveLists(updatedLists);
+ const deleteList = async (listId) => {
+  const confirmed = window.confirm(
+    "Are you sure you want to delete this list and all its items?"
+  );
+
+  if (!confirmed) {
+    return;
+  }
+
+  try {
+    await deleteGroceryList(listId);
+
+    setLists((previousLists) =>
+      previousLists.filter((list) => list.id !== listId)
+    );
 
     if (currentListId === listId) {
       setCurrentListId(null);
       setShowAddItemForm(false);
     }
-  };
+  } catch (error) {
+    console.error("Delete grocery list error:", error);
+    alert(error.message || "Unable to delete grocery list.");
+  }
+};
 
   // ---------------------------------------------------------
   // Open / Close List
@@ -188,45 +207,32 @@ function GroceryApp({ user, onLogout }) {
   // Open Shared List
   // ---------------------------------------------------------
 
-  const openSharedList = (listId) => {
-    const allLists = JSON.parse(
-      localStorage.getItem("graco_lists") || "[]"
-    );
+ 
+const openSharedList = async (listId) => {
+  try {
+    const data = await getGroceryList(listId);
 
-    const sharedListData = allLists.find(
-      (list) => list.id === listId
-    );
-
-    const allShares = JSON.parse(
-      localStorage.getItem("graco_shared_lists") || "[]"
-    );
-
-    const hasAccess = allShares.some(
-      (share) =>
-        share.listId === listId &&
-        share.sharedWithId === user.id
-    );
-
-    if (!sharedListData || !hasAccess) {
+    if (!data.list) {
       alert("This shared grocery list is no longer available.");
       return;
     }
 
-    setSharedList(sharedListData);
+    setSharedList({
+  ...data.list,
+  permission: data.list.permission,
+});
+
     setCurrentListId(null);
     setCurrentView("shared-list");
     setShowNewListForm(false);
     setShowAddItemForm(false);
     setCategoryFilter("all");
-  };
+  } catch (error) {
+    console.error("Open shared grocery list error:", error);
+    alert(error.message || "Unable to open the shared grocery list.");
+  }
+};
 
-  const backToDashboard = () => {
-    setCurrentListId(null);
-    setSharedList(null);
-    setShowAddItemForm(false);
-    setCategoryFilter("all");
-    setCurrentView("lists");
-  };
 
   // ---------------------------------------------------------
   // Add Item Form
@@ -253,119 +259,166 @@ function GroceryApp({ user, onLogout }) {
     setShowAddItemForm(false);
     resetItemForm();
   };
+const addNewItem = async (e) => {
+  e.preventDefault();
 
-  const addNewItem = (e) => {
-    e.preventDefault();
+  const targetListId = isSharedView
+    ? sharedList?.id || sharedList?._id
+    : currentListId;
 
-    if (!currentListId || !itemName.trim()) {
+  if (!targetListId || !itemName.trim()) {
+    alert("Please enter an item name and make sure a list is selected.");
+    return;
+  }
+
+  try {
+    if (editingItemId) {
+      const data = await updateGroceryItem(
+        targetListId,
+        editingItemId,
+        {
+          name: itemName.trim(),
+          category: itemCategory,
+          quantity: parseInt(itemQuantity, 10) || 1,
+          unit: itemUnit,
+          priority: itemPriority.toLowerCase(),
+          notes: itemNotes.trim(),
+        }
+      );
+
+      applyUpdatedList(data.list);
+
+      setEditingItemId(null);
+      closeAddItemForm();
       return;
     }
 
-    const newItem = {
-      id: Date.now().toString(),
+    const data = await addGroceryItem(targetListId, {
       name: itemName.trim(),
       category: itemCategory,
       quantity: parseInt(itemQuantity, 10) || 1,
       unit: itemUnit,
-      priority: itemPriority,
+      priority: itemPriority.toLowerCase(),
       notes: itemNotes.trim(),
-      completed: false,
-      createdAt: new Date().toISOString(),
-    };
-
-    const updatedLists = lists.map((list) => {
-      if (list.id !== currentListId) {
-        return list;
-      }
-
-      return {
-        ...list,
-        items: [...(list.items || []), newItem],
-      };
     });
 
-    saveLists(updatedLists);
+    applyUpdatedList(data.list);
 
     closeAddItemForm();
-  };
-
+  } catch (error) {
+    console.error("Grocery item error:", error);
+    alert(error.message || "Unable to save grocery item.");
+  }
+};
 
     // ---------------------------------------------------------
   // Add AI Suggested Items
   // ---------------------------------------------------------
 
-  const addAIItemsToList = (listId, newItems) => {
-    const updatedLists = lists.map((list) => {
-      if (list.id !== listId) {
-        return list;
-      }
+  const addAIItemsToList = async (listId, newItems) => {
+    let updatedList = null;
 
-      return {
-        ...list,
-        items: [...(list.items || []), ...newItems],
-      };
-    });
+    for (const item of newItems) {
+      const data = await addGroceryItem(listId, item);
+      updatedList = data.list;
+    }
 
-    saveLists(updatedLists);
+    if (updatedList) {
+      applyUpdatedList(updatedList);
+    }
+  };
+
+  // AI smart quantities update existing items
+  const updateItemDetails = async (listId, itemId, changes) => {
+    const data = await updateGroceryItem(listId, itemId, changes);
+    applyUpdatedList(data.list);
+  };
+
+  // AI "generate list" creates a brand new list with the suggested items
+  const createAIList = async (name, newItems) => {
+    const data = await createGroceryList(name);
+
+    setLists((previousLists) => [data.list, ...previousLists]);
+    await addAIItemsToList(data.list.id, newItems);
+
+    return data.list;
   };
   // ---------------------------------------------------------
   // Item Actions
   // ---------------------------------------------------------
 
-  const toggleItemCompletion = (listId, itemId) => {
-    const updatedLists = lists.map((list) => {
-      if (list.id !== listId) {
-        return list;
+const toggleItemCompletion = async (listId, itemId) => {
+  const currentList =
+    sharedList?.id === listId
+      ? sharedList
+      : lists.find((list) => list.id === listId);
+
+  const currentItem = currentList?.items?.find(
+    (item) => item.id === itemId
+  );
+
+  if (!currentItem) {
+    return;
+  }
+
+  try {
+    const data = await updateGroceryItem(
+      listId,
+      itemId,
+      {
+        purchased: !currentItem.completed,
       }
-
-      return {
-        ...list,
-        items: (list.items || []).map((item) => {
-          if (item.id !== itemId) {
-            return item;
-          }
-
-          return {
-            ...item,
-            completed: !item.completed,
-          };
-        }),
-      };
-    });
-
-    saveLists(updatedLists);
-  };
-
-  const deleteItem = (listId, itemId) => {
-    const confirmed = window.confirm(
-      "Are you sure you want to delete this item?"
     );
 
-    if (!confirmed) {
-      return;
-    }
+    applyUpdatedList(data.list);
+  } catch (error) {
+    console.error(
+      "Update grocery item error:",
+      error
+    );
 
-    const updatedLists = lists.map((list) => {
-      if (list.id !== listId) {
-        return list;
-      }
+    alert(
+      error.message ||
+        "Unable to update grocery item."
+    );
+  }
+};
 
-      return {
-        ...list,
-        items: (list.items || []).filter(
-          (item) => item.id !== itemId
-        ),
-      };
-    });
+const deleteItem = async (listId, itemId) => {
+  const confirmed = window.confirm(
+    "Are you sure you want to delete this item?"
+  );
 
-    saveLists(updatedLists);
-  };
+  if (!confirmed) {
+    return;
+  }
 
+  try {
+    const data = await deleteGroceryItem(
+      listId,
+      itemId
+    );
+
+    applyUpdatedList(data.list);
+  } catch (error) {
+    console.error(
+      "Delete grocery item error:",
+      error
+    );
+
+    alert(
+      error.message ||
+        "Unable to delete grocery item."
+    );
+  }
+};
   // ---------------------------------------------------------
   // Current List
   // ---------------------------------------------------------
 
   const isSharedView = currentView === "shared-list";
+  const canEditCurrentList =
+  !isSharedView || sharedList?.permission === "edit";
 
   const currentList = isSharedView
     ? sharedList
@@ -433,38 +486,43 @@ function GroceryApp({ user, onLogout }) {
 
           {/* List Header */}
 
-          <div className="flex justify-between items-center mb-6">
-            <div>
-              <h2 className="text-2xl font-bold text-gray-800">
-                {currentList.name}
-              </h2>
+     
+{/* List Header */}
+<div className="flex justify-between items-center mb-6">
+  <div>
+    <h2 className="text-2xl font-bold text-gray-800">
+      {currentList.name}
+    </h2>
 
-              {isSharedView && (
-                <p className="text-sm text-gray-500 mt-1">
-                  <i className="fas fa-share-nodes mr-1"></i>
-                  Shared with you • View Only
-                </p>
-              )}
-            </div>
+    {isSharedView && (
+      <p className="text-sm text-gray-500 mt-1">
+        <i className="fas fa-share-nodes mr-1"></i>
+        Shared with you •{" "}
+        {canEditCurrentList ? "Can Edit" : "View Only"}
+      </p>
+    )}
+  </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (isSharedView) {
-                  setSharedList(null);
-                  setCurrentListId(null);
-                  setCurrentView("sharing");
-                  setCategoryFilter("all");
-                } else {
-                  backToDashboard();
-                }
-              }}
-              className="text-emerald-600 hover:text-emerald-800 font-medium"
-            >
-              <i className="fas fa-arrow-left mr-1"></i>
-              {isSharedView ? "Back to Sharing" : "Back to Lists"}
-            </button>
-          </div>
+  <button
+    onClick={() => {
+      if (isSharedView) {
+        setSharedList(null);
+        setCurrentListId(null);
+        setCurrentView("sharing");
+        setCategoryFilter("all");
+      } else {
+        setCurrentListId(null);
+      setCurrentView("dashboard");
+      setCategoryFilter("all");
+      }
+    }}
+    className="text-emerald-600 hover:text-emerald-800 font-medium"
+  >
+    <i className="fas fa-arrow-left mr-1"></i>
+    {isSharedView ? "Back to Sharing" : "Back to Lists"}
+  </button>
+</div>
+
 
           {/* List Content */}
 
@@ -474,7 +532,7 @@ function GroceryApp({ user, onLogout }) {
 
             <div className="flex justify-between items-center mb-6">
 
-              {!isSharedView ? (
+              {canEditCurrentList ? (
                 <div className="flex space-x-2">
                   <button
                     type="button"
@@ -485,22 +543,46 @@ function GroceryApp({ user, onLogout }) {
                     Add Item
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => deleteList(currentList.id)}
-                    className="bg-red-100 text-red-600 px-4 py-2 rounded-full text-sm font-medium hover:bg-red-200 transition duration-300"
-                  >
-                    <i className="fas fa-trash-alt mr-1"></i>
-                    Delete List
-                  </button>
+                  {!isSharedView && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => renameList(currentList)}
+                        className="bg-white text-emerald-700 border border-emerald-600 px-4 py-2 rounded-full text-sm font-medium hover:bg-emerald-50 transition duration-300"
+                      >
+                        <i className="fas fa-pen mr-1"></i>
+                        Rename
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => deleteList(currentList.id)}
+                        className="bg-red-100 text-red-600 px-4 py-2 rounded-full text-sm font-medium hover:bg-red-200 transition duration-300"
+                      >
+                        <i className="fas fa-trash-alt mr-1"></i>
+                        Delete List
+                      </button>
+                    </>
+                  )}
                 </div>
               ) : (
                 <div>
-                  <span className="inline-flex items-center bg-blue-100 text-blue-700 px-3 py-2 rounded-full text-sm font-medium">
-                    <i className="fas fa-eye mr-2"></i>
-                    View Only
-                  </span>
-                </div>
+  <span
+    className={`inline-flex items-center px-3 py-2 rounded-full text-sm font-medium ${
+      canEditCurrentList
+        ? "bg-emerald-100 text-emerald-700"
+        : "bg-blue-100 text-blue-700"
+    }`}
+  >
+    <i
+      className={`fas ${
+        canEditCurrentList ? "fa-edit" : "fa-eye"
+      } mr-2`}
+    ></i>
+
+    {canEditCurrentList ? "Edit Access" : "View Only"}
+  </span>
+</div>
               )}
 
               <div className="flex items-center">
@@ -608,7 +690,7 @@ function GroceryApp({ user, onLogout }) {
                       : "Add your first item to this list"}
                   </p>
 
-                  {!isSharedView && (
+                 {canEditCurrentList && (
                     <button
                       type="button"
                       onClick={openAddItemForm}
@@ -652,7 +734,7 @@ function GroceryApp({ user, onLogout }) {
 
                       <div className="flex items-center">
 
-                        {isSharedView ? (
+                        {!canEditCurrentList ? (
                           <div
                             className={`w-6 h-6 rounded-full ${
                               item.completed
@@ -715,6 +797,16 @@ function GroceryApp({ user, onLogout }) {
                             {item.category}
                           </p>
 
+                          {/* Module 4: item assignment */}
+                          {item.assignedTo && (
+                            <p className="text-xs text-emerald-700 mt-1">
+                              <i className="fas fa-user-tag mr-1"></i>
+                              {String(item.assignedTo) === String(user.id)
+                                ? "Assigned to you"
+                                : "Assigned to a list member"}
+                            </p>
+                          )}
+
                           {item.notes && (
                             <p className="text-xs text-gray-400 mt-1">
                               {item.notes}
@@ -731,21 +823,39 @@ function GroceryApp({ user, onLogout }) {
                         >
                           {item.priority}
                         </span>
+{canEditCurrentList && (
+  <>
+    <button
+      type="button"
+      onClick={() => {
+        setEditingItemId(item.id);
+        setItemName(item.name);
+        setItemCategory(item.category);
+        setItemQuantity(String(item.quantity));
+        setItemUnit(item.unit || "pcs");
+        setItemPriority(item.priority);
+        setItemNotes(item.notes || "");
+        setShowAddItemForm(true);
+      }}
+      className="text-gray-400 hover:text-emerald-500 transition duration-300 mr-3"
+    >
+      <i className="fas fa-edit"></i>
+    </button>
 
-                        {!isSharedView && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              deleteItem(
-                                currentList.id,
-                                item.id
-                              )
-                            }
-                            className="text-gray-400 hover:text-red-500 transition duration-300"
-                          >
-                            <i className="fas fa-trash-alt"></i>
-                          </button>
-                        )}
+    <button
+      type="button"
+      onClick={() =>
+        deleteItem(
+          currentList.id,
+          item.id
+        )
+      }
+      className="text-gray-400 hover:text-red-500 transition duration-300"
+    >
+      <i className="fas fa-trash-alt"></i>
+    </button>
+  </>
+)}
                       </div>
                     </div>
                   );
@@ -756,11 +866,12 @@ function GroceryApp({ user, onLogout }) {
 
           {/* Add Item Form */}
 
-          {!isSharedView && showAddItemForm && (
+          
+{canEditCurrentList && showAddItemForm && (
             <div className="bg-white rounded-xl shadow-md p-6 mb-8">
               <h3 className="text-xl font-bold text-gray-800 mb-4">
-                Add New Item
-              </h3>
+  {editingItemId ? "Edit Item" : "Add New Item"}
+</h3>
 
               <form onSubmit={addNewItem}>
 
@@ -933,7 +1044,7 @@ function GroceryApp({ user, onLogout }) {
                     type="submit"
                     className="bg-emerald-600 text-white font-bold py-2 px-4 rounded-md hover:bg-emerald-700 transition duration-300"
                   >
-                    Add Item
+                    {editingItemId ? "Update Item" : "Add Item"}
                   </button>
                 </div>
               </form>
@@ -955,6 +1066,8 @@ function GroceryApp({ user, onLogout }) {
         lists={lists}
         onBack={() => setCurrentView("lists")}
         onAddItems={addAIItemsToList}
+        onCreateList={createAIList}
+        onUpdateItem={updateItemDetails}
       />
     );
   }
@@ -964,10 +1077,13 @@ function GroceryApp({ user, onLogout }) {
 
   if (currentView === "inventory") {
     return (
-      <Inventory
-        user={user}
+      <ModuleShell
+        title="Inventory"
+        icon="fa-boxes-stacked"
         onBack={() => setCurrentView("lists")}
-      />
+      >
+        <Inventory />
+      </ModuleShell>
     );
   }
 
@@ -977,8 +1093,28 @@ function GroceryApp({ user, onLogout }) {
 
   if (currentView === "budget") {
     return (
-      <Budget
+      <ModuleShell
+        title="Budget & Expenses"
+        icon="fa-wallet"
+        onBack={() => setCurrentView("lists")}
+      >
+        <div className="space-y-8">
+          <Budget />
+          <Expenses />
+        </div>
+      </ModuleShell>
+    );
+  }
+
+  // =========================================================
+  // PROFILE VIEW
+  // =========================================================
+
+  if (currentView === "profile") {
+    return (
+      <Profile
         user={user}
+        onUserUpdate={onUserUpdate}
         onBack={() => setCurrentView("lists")}
       />
     );
@@ -1007,29 +1143,8 @@ function GroceryApp({ user, onLogout }) {
     return (
       <Notifications
         user={user}
-        onBack={() => {
-          setCurrentView("lists");
-
-          const savedNotifications = localStorage.getItem(
-            "graco_notifications"
-          );
-
-          if (!savedNotifications) {
-            setUnreadNotificationCount(0);
-            return;
-          }
-
-          const allNotifications =
-            JSON.parse(savedNotifications);
-
-          const unreadCount = allNotifications.filter(
-            (notification) =>
-              notification.userId === user.id &&
-              !notification.read
-          ).length;
-
-          setUnreadNotificationCount(unreadCount);
-        }}
+        onBack={() => setCurrentView("lists")}
+        onOpenSharedList={openSharedList}
       />
     );
   }
@@ -1062,6 +1177,15 @@ function GroceryApp({ user, onLogout }) {
             <span className="text-gray-600">
               Welcome, {user.name}
             </span>
+
+            <button
+              type="button"
+              onClick={() => setCurrentView("profile")}
+              className="text-emerald-600 hover:text-emerald-800 font-medium"
+            >
+              <i className="fas fa-user-circle mr-1"></i>
+              Profile
+            </button>
 
             <button
               type="button"
