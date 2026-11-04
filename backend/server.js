@@ -8,7 +8,11 @@ require("dotenv").config({ override: true });
 
 const app = express();
 
-app.use(cors({ origin: "http://localhost:5173" }));
+// Websites allowed to call this API: FRONTEND_URL plus any extra comma-separated CORS_ORIGINS
+const allowedOrigins = [process.env.FRONTEND_URL || "http://localhost:5173", ...(process.env.CORS_ORIGINS || "").split(",")]
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
 
 const authRoutes = require("./routes/auth");

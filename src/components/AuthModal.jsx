@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { GoogleLogin } from "@react-oauth/google";
+import { API_BASE_URL } from "../api/apiClient";
 
-const API_URL = "http://localhost:5000/api/auth";
+const API_URL = `${API_BASE_URL}/auth`;
 
 // Google sign-in only shows when a client ID is configured in .env
 const GOOGLE_ENABLED = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);

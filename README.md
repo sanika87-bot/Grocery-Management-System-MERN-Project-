@@ -74,3 +74,4 @@ src/
 
 - Inventory, budget and expenses are stored in the browser (localStorage). See `docs/module3-api-contract.md` for the planned API.
 - `npm run lint` checks the frontend and `npm run build` creates a production build in `dist/`.
+- To put the app online for free (MongoDB Atlas + Render + Vercel), see `docs/DEPLOYMENT.md`.
