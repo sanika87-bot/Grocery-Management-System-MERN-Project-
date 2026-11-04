@@ -51,7 +51,7 @@ Open http://localhost:5173 and create an account.
 | --- | --- |
 | Google sign-in | `VITE_GOOGLE_CLIENT_ID` in `.env` and `GOOGLE_CLIENT_ID` in `backend/.env` (same OAuth Web client ID, with `http://localhost:5173` as an authorized JavaScript origin). The Google button is hidden until it is set. |
 | Password reset emails | `EMAIL_USER`, `EMAIL_PASS` and `SENDER_NAME` in `backend/.env` |
-| Claude AI suggestions | `ANTHROPIC_API_KEY` in `backend/.env` (model set by `AI_MODEL`). Without a key the AI assistant uses built-in rules. |
+| Gemini AI suggestions | `GEMINI_API_KEY` in `backend/.env` (free key from https://aistudio.google.com/apikey; model set by `GEMINI_MODEL`, default `gemini-3.5-flash-lite`). Without a key, or when Gemini is unavailable, the AI assistant shows built-in smart-rules results and says so. |
 
 ## Project structure
 
@@ -62,7 +62,7 @@ backend/
   controllers/         list, share, notification, reminder logic
   models/              User, List, Notification, Reminder
   middleware/          JWT auth, list access roles
-  services/            AI assistant (Claude + rule-based fallback)
+  services/            AI assistant (Gemini + rule-based fallback)
   jobs/                reminder scheduler
 src/
   api/                 fetch helpers for each backend area

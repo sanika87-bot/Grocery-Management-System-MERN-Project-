@@ -10,8 +10,9 @@ export const AI_FEATURES = [
   "waste-tips",
 ];
 
-export const runAIFeature = (feature, { inventory, householdSize, goal, listId }) =>
+// prompt: the user's own request in plain language (optional)
+export const runAIFeature = (feature, { inventory, householdSize, prompt, listId }) =>
   apiRequest(`/ai/${feature}`, {
     method: "POST",
-    body: { inventory, householdSize, goal, listId },
+    body: { inventory, householdSize, prompt, listId },
   });

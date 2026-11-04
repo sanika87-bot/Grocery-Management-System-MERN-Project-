@@ -5,7 +5,8 @@ const { runFeature, FEATURES } = require("../services/aiService");
 
 // POST /api/ai/:feature
 // feature: recommendations | quantities | recipes | generate-list | waste-tips
-// body: { inventory?: [], householdSize?: number, goal?: string, listId?: string }
+// body: { inventory?: [], householdSize?: number, prompt?: string, listId?: string }
+// prompt is the user's own request in plain language, e.g. "5 dinner recipes for 4 people"
 router.post("/:feature", auth, async (req, res) => {
   const { feature } = req.params;
   if (!FEATURES.includes(feature)) {
@@ -26,10 +27,12 @@ router.post("/:feature", auth, async (req, res) => {
       .slice(0, 200);
 
     const householdSize = Math.min(12, Math.max(1, parseInt(body.householdSize, 10) || 2));
-    const goal = typeof body.goal === "string" ? body.goal.slice(0, 200) : "";
+    // "goal" is the older field name for the same free-text request
+    const rawPrompt = typeof body.prompt === "string" ? body.prompt : body.goal;
+    const prompt = typeof rawPrompt === "string" ? rawPrompt.trim().slice(0, 500) : "";
     const listId = typeof body.listId === "string" ? body.listId : "";
 
-    const result = await runFeature(feature, { lists, inventory, householdSize, goal, listId });
+    const result = await runFeature(feature, { lists, inventory, householdSize, prompt, goal: prompt, listId });
     res.json(result);
   } catch (err) {
     console.error("AI route error:", err.message);

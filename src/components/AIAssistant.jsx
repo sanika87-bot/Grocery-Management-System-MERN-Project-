@@ -7,12 +7,50 @@ import ModuleShell from "./ModuleShell";
 import { runAIFeature } from "../api/aiApi";
 import { listRecords } from "../utils/module3Api";
 
+// Each tab has its own free-text request box with a few example requests
 const TABS = [
-  { id: "recommendations", label: "Recommendations", icon: "fa-lightbulb", hint: "Items you are likely to need, based on your stock, buying history and current lists." },
-  { id: "quantities", label: "Smart Quantities", icon: "fa-scale-balanced", hint: "How much of each pending list item to buy for your household." },
-  { id: "recipes", label: "Recipes", icon: "fa-utensils", hint: "Meals you can cook with what you already have, using expiring items first." },
-  { id: "generate-list", label: "Generate List", icon: "fa-wand-magic-sparkles", hint: "Describe what you are shopping for and get a complete list." },
-  { id: "waste-tips", label: "Expiry & Waste", icon: "fa-leaf", hint: "Items expiring soon in your inventory, with tips to avoid waste." },
+  {
+    id: "recommendations", label: "Recommendations", icon: "fa-lightbulb",
+    hint: "Items you are likely to need, based on your stock, buying history and current lists.",
+    ask: "Anything specific? (optional)",
+    examples: ["What am I running low on?", "Suggest healthy snacks for kids", "What do I need for this week's breakfasts?"],
+  },
+  {
+    id: "quantities", label: "Smart Quantities", icon: "fa-scale-balanced",
+    hint: "How much of each pending list item to buy for your household.",
+    ask: "Any special situation? (optional)",
+    examples: ["Quantities for one month", "We have 3 guests this weekend", "Buy for 2 weeks"],
+  },
+  {
+    id: "recipes", label: "Recipes", icon: "fa-utensils",
+    hint: "Ask for any recipe, or leave it empty to cook with what you already have.",
+    ask: "What would you like to cook?",
+    examples: [
+      "Suggest a healthy breakfast",
+      "Give me a recipe using potatoes, onions and tomatoes",
+      "Suggest 5 dinner recipes for 4 people",
+      "What can I cook with my available inventory?",
+      "Suggest a vegetarian high-protein meal",
+    ],
+  },
+  {
+    id: "generate-list", label: "Generate List", icon: "fa-wand-magic-sparkles",
+    hint: "Describe what you are shopping for and get a complete list with quantities.",
+    ask: "What are you shopping for?",
+    examples: [
+      "Grocery list for a birthday party of 10 people",
+      "Monthly grocery list for a family of 5",
+      "Healthy weekly shopping list",
+      "Budget-friendly vegetarian grocery list",
+      "Grocery list for a 7-day trip",
+    ],
+  },
+  {
+    id: "waste-tips", label: "Expiry & Waste", icon: "fa-leaf",
+    hint: "Items expiring soon in your inventory, with tips to avoid waste.",
+    ask: "Any question about leftovers or storage? (optional)",
+    examples: ["How do I store my vegetables longer?", "Quick meals with my expiring items"],
+  },
 ];
 
 const PRIORITY_BADGE = {
@@ -34,7 +72,7 @@ function AIAssistant({ lists, onBack, onAddItems, onCreateList, onUpdateItem }) 
   const [tab, setTab] = useState("recommendations");
   const [inventory, setInventory] = useState([]);
   const [householdSize, setHouseholdSize] = useState(2);
-  const [goal, setGoal] = useState("");
+  const [prompts, setPrompts] = useState({}); // request text per tab
   const [targetListId, setTargetListId] = useState(lists[0]?.id || "");
   const [result, setResult] = useState(null);
   const [selected, setSelected] = useState([]);
@@ -50,6 +88,8 @@ function AIAssistant({ lists, onBack, onAddItems, onCreateList, onUpdateItem }) 
 
   const activeTab = TABS.find((t) => t.id === tab);
   const targetList = lists.find((list) => list.id === targetListId);
+  const prompt = prompts[tab] || "";
+  const setPrompt = (text) => setPrompts((prev) => ({ ...prev, [tab]: text }));
 
   const run = async () => {
     setLoading(true);
@@ -59,7 +99,7 @@ function AIAssistant({ lists, onBack, onAddItems, onCreateList, onUpdateItem }) 
       const data = await runAIFeature(tab, {
         inventory,
         householdSize,
-        goal,
+        prompt: prompt.trim(),
         listId: tab === "quantities" ? targetListId : "",
       });
       setResult(data);
@@ -112,6 +152,27 @@ function AIAssistant({ lists, onBack, onAddItems, onCreateList, onUpdateItem }) 
       const list = await onCreateList(result.listName || "AI Shopping List", items);
       setTargetListId(list.id);
       setMessage({ type: "success", text: `Created "${list.name}" with ${items.length} item(s).` });
+    } catch (err) {
+      setMessage({ type: "error", text: err.message });
+    }
+  };
+
+  // Recipes: add the ingredients you still need to buy to the chosen list
+  const addMissingIngredients = async (recipe) => {
+    const items = recipe.ingredients
+      .filter((ing) => !ing.available)
+      .map((ing) => ({
+        name: ing.name,
+        category: "Other",
+        quantity: 1,
+        unit: "pcs",
+        priority: "Medium",
+        notes: `For ${recipe.title}${ing.quantity && ing.quantity !== "as needed" ? ` (needs ${ing.quantity})` : ""}`,
+      }));
+    if (!targetListId || items.length === 0) return;
+    try {
+      await onAddItems(targetListId, items);
+      setMessage({ type: "success", text: `Added ${items.length} ingredient(s) for "${recipe.title}" to "${targetList?.name}".` });
     } catch (err) {
       setMessage({ type: "error", text: err.message });
     }
@@ -180,6 +241,34 @@ function AIAssistant({ lists, onBack, onAddItems, onCreateList, onUpdateItem }) 
       <div className="bg-white p-6 rounded-xl shadow-sm mb-6">
         <p className="text-gray-600 mb-4">{activeTab.hint}</p>
 
+        {/* Free-text request, sent to Gemini */}
+        <label className="block text-sm text-gray-700 mb-2" htmlFor="ai-prompt">
+          <span className="block font-bold mb-1">{activeTab.ask}</span>
+          <input
+            id="ai-prompt"
+            value={prompt}
+            onChange={(e) => setPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !loading) run();
+            }}
+            maxLength={500}
+            placeholder={`e.g. ${activeTab.examples[0]}`}
+            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+        </label>
+        <div className="flex flex-wrap gap-2 mb-4">
+          {activeTab.examples.map((example) => (
+            <button
+              type="button"
+              key={example}
+              onClick={() => setPrompt(example)}
+              className="text-xs bg-emerald-50 text-emerald-700 border border-emerald-200 px-3 py-1 rounded-full hover:bg-emerald-100"
+            >
+              {example}
+            </button>
+          ))}
+        </div>
+
         <div className="flex flex-wrap items-end gap-4">
           <label className="text-sm text-gray-700">
             <span className="block font-bold mb-1">Household size</span>
@@ -193,21 +282,11 @@ function AIAssistant({ lists, onBack, onAddItems, onCreateList, onUpdateItem }) 
             />
           </label>
 
-          {tab === "generate-list" && (
-            <label className="text-sm text-gray-700 flex-1 min-w-[220px]">
-              <span className="block font-bold mb-1">What are you shopping for?</span>
-              <input
-                value={goal}
-                onChange={(e) => setGoal(e.target.value)}
-                placeholder="e.g. healthy vegetarian week, breakfast, party for 6"
-                className="w-full px-3 py-2 border border-gray-300 rounded-md"
-              />
-            </label>
-          )}
-
-          {tab === "quantities" && (
+          {(tab === "quantities" || tab === "recipes") && (
             <label className="text-sm text-gray-700">
-              <span className="block font-bold mb-1">List</span>
+              <span className="block font-bold mb-1">
+                {tab === "recipes" ? "Add missing ingredients to" : "List"}
+              </span>
               {listSelect}
             </label>
           )}
@@ -246,14 +325,25 @@ function AIAssistant({ lists, onBack, onAddItems, onCreateList, onUpdateItem }) 
           <div className="flex flex-wrap items-center gap-3">
             <span
               className={`text-xs px-2 py-1 rounded-full ${
-                result.source === "claude" ? "bg-purple-100 text-purple-800" : "bg-gray-100 text-gray-700"
+                result.source === "gemini" ? "bg-purple-100 text-purple-800" : "bg-gray-100 text-gray-700"
               }`}
             >
-              {result.source === "claude" ? "Claude AI" : "Smart rules"}
+              {result.source === "gemini" ? (
+                <>
+                  <i className="fas fa-wand-magic-sparkles mr-1"></i>Gemini AI
+                </>
+              ) : (
+                "Smart rules (fallback)"
+              )}
             </span>
             <p className="text-gray-700">{result.summary}</p>
           </div>
-          {result.note && <p className="text-xs text-gray-400">{result.note}</p>}
+          {result.fallback && (
+            <div className="bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg px-4 py-3">
+              <i className="fas fa-triangle-exclamation mr-1"></i>
+              {result.note || "Gemini AI is unavailable, so smart-rules results are shown."}
+            </div>
+          )}
 
           {/* Item suggestions */}
           {result.items?.length > 0 && (
@@ -348,27 +438,62 @@ function AIAssistant({ lists, onBack, onAddItems, onCreateList, onUpdateItem }) 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {result.recipes.map((recipe, index) => (
                   <div key={`${recipe.title}-${index}`} className="bg-white p-5 rounded-xl shadow-sm">
-                    <div className="flex justify-between items-start mb-2">
+                    <div className="flex justify-between items-start mb-1">
                       <h4 className="font-bold text-gray-800">{recipe.title}</h4>
                       <span className="text-xs text-gray-500 whitespace-nowrap ml-2">
                         <i className="fas fa-clock mr-1"></i>
                         {recipe.time}
                       </span>
                     </div>
-                    <p className="text-xs text-emerald-700 mb-2">{recipe.reason}</p>
-                    <p className="text-sm text-gray-600">
-                      <span className="font-medium">You have:</span> {recipe.uses.join(", ") || "-"}
-                    </p>
-                    {recipe.missing.length > 0 && (
-                      <p className="text-sm text-gray-600">
-                        <span className="font-medium">To buy:</span> {recipe.missing.join(", ")}
+                    {recipe.servings && (
+                      <p className="text-xs text-gray-500 mb-1">
+                        <i className="fas fa-user-group mr-1"></i>
+                        Serves {recipe.servings}
                       </p>
                     )}
+                    <p className="text-xs text-emerald-700 mb-2">{recipe.reason}</p>
+
+                    {recipe.ingredients?.length > 0 ? (
+                      <ul className="text-sm space-y-1 mb-2">
+                        {recipe.ingredients.map((ing, ingIndex) => (
+                          <li key={`${ing.name}-${ingIndex}`} className={ing.available ? "text-emerald-700" : "text-gray-600"}>
+                            <i className={`fas ${ing.available ? "fa-check" : "fa-cart-shopping"} mr-2 text-xs`}></i>
+                            {ing.name}
+                            {ing.quantity && <span className="text-gray-400"> - {ing.quantity}</span>}
+                            {!ing.available && <span className="text-xs text-gray-400"> (to buy)</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <>
+                        <p className="text-sm text-gray-600">
+                          <span className="font-medium">You have:</span> {recipe.uses?.join(", ") || "-"}
+                        </p>
+                        {recipe.missing?.length > 0 && (
+                          <p className="text-sm text-gray-600">
+                            <span className="font-medium">To buy:</span> {recipe.missing.join(", ")}
+                          </p>
+                        )}
+                      </>
+                    )}
+
                     <ol className="list-decimal list-inside text-sm text-gray-500 mt-2 space-y-1">
                       {recipe.steps.map((step, stepIndex) => (
                         <li key={stepIndex}>{step}</li>
                       ))}
                     </ol>
+
+                    {recipe.ingredients?.some((ing) => !ing.available) && (
+                      <button
+                        type="button"
+                        onClick={() => addMissingIngredients(recipe)}
+                        disabled={!targetListId}
+                        className="mt-3 text-sm bg-white text-emerald-700 border border-emerald-600 px-3 py-1.5 rounded-full hover:bg-emerald-50 disabled:opacity-60"
+                      >
+                        <i className="fas fa-plus mr-1"></i>
+                        Add missing to "{targetList?.name || "list"}"
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>

@@ -1,5 +1,5 @@
 // Module 5: rule-based grocery assistant.
-// Used when no Claude API key is configured, or when the Claude call fails,
+// Used when no Gemini API key is configured, or when the Gemini call fails,
 // so every AI feature still returns useful results.
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -215,11 +215,16 @@ function quantities({ lists, householdSize, listId }) {
   };
 }
 
-function recipes({ lists, inventory }) {
+// Known items the user typed in their request ("recipe with potatoes and onions")
+const mentionedItems = (text) =>
+  Object.keys(CATALOG).filter((k) => normalize(text).includes(singular(k)));
+
+function recipes({ lists, inventory, householdSize = 2, prompt = "" }) {
+  const mentioned = mentionedItems(prompt);
   const available = inventory
     .filter((i) => Number(i.quantity) > 0 && !(i.expiryDate && daysUntil(i.expiryDate) < 0))
     .map((i) => i.name)
-    .concat(pendingNames(lists));
+    .concat(pendingNames(lists), mentioned);
   const expiring = inventory
     .filter((i) => i.expiryDate && daysUntil(i.expiryDate) >= 0 && daysUntil(i.expiryDate) <= 3)
     .map((i) => i.name);
@@ -228,22 +233,31 @@ function recipes({ lists, inventory }) {
     const uses = recipe.ingredients.filter((ing) => has(available, ing));
     const missing = recipe.ingredients.filter((ing) => !has(available, ing));
     const usesExpiring = recipe.ingredients.filter((ing) => has(expiring, ing));
+    const usesMentioned = recipe.ingredients.filter((ing) => has(mentioned, ing));
     return {
       title: recipe.title,
       time: recipe.time,
+      servings: householdSize,
+      ingredients: recipe.ingredients.map((ing) => ({
+        name: titleCase(ing),
+        quantity: "as needed",
+        available: has(available, ing),
+      })),
       uses: uses.map(titleCase),
       missing: missing.map(titleCase),
       steps: recipe.steps,
       reason: usesExpiring.length
         ? `Uses ${usesExpiring.map(titleCase).join(", ")} before it expires`
         : `You already have ${uses.length} of ${recipe.ingredients.length} ingredients`,
-      score: uses.length / recipe.ingredients.length + usesExpiring.length,
+      // Recipes that use what the user asked for come first
+      score: uses.length / recipe.ingredients.length + usesExpiring.length + 2 * usesMentioned.length,
+      matchesRequest: mentioned.length === 0 || usesMentioned.length > 0,
     };
   })
-    .filter((r) => r.uses.length > 0)
+    .filter((r) => r.uses.length > 0 && r.matchesRequest)
     .sort((a, b) => b.score - a.score)
     .slice(0, 5)
-    .map(({ score, ...rest }) => rest);
+    .map(({ score, matchesRequest, ...rest }) => rest);
 
   return {
     summary: ranked.length
@@ -253,8 +267,12 @@ function recipes({ lists, inventory }) {
   };
 }
 
-function generateList({ lists, inventory, householdSize, goal }) {
+function generateList({ lists, inventory, householdSize: size, goal }) {
   const text = normalize(goal);
+  // "party for 10 people" overrides the household size box
+  const peopleInText =
+    text.match(/(\d+)\s*(people|persons|guests|members|adults)/) || text.match(/(?:family|group|team) of (\d+)/);
+  const householdSize = peopleInText ? Math.min(50, Number(peopleInText[1])) : size;
   const stock = inventory.filter((i) => Number(i.quantity) > Number(i.lowStockThreshold ?? 0)).map((i) => i.name);
   const matched = TEMPLATES.filter((t) => t.keywords.some((k) => text.includes(k)));
   const names = matched.length ? matched.flatMap((t) => t.items) : STAPLES;
@@ -274,8 +292,8 @@ function generateList({ lists, inventory, householdSize, goal }) {
   items.splice(15);
 
   return {
-    summary: `Generated a ${items.length}-item list for ${householdSize} ${householdSize === 1 ? "person" : "people"}${goal ? ` (${goal})` : ""}, skipping what is already in stock.`,
-    listName: goal ? titleCase(goal).slice(0, 40) : "AI Shopping List",
+    summary: `Generated a ${items.length}-item list for ${householdSize} ${householdSize === 1 ? "person" : "people"}${goal && goal.length <= 40 ? ` (${goal})` : ""}, skipping what is already in stock.`,
+    listName: goal ? titleCase(goal).slice(0, 40).trim() : "AI Shopping List",
     items,
   };
 }
@@ -317,10 +335,13 @@ function wasteTips({ inventory }) {
   return { summary, tips, recipes: recipes({ lists: [], inventory }).recipes.slice(0, 3) };
 }
 
-module.exports = {
+// Shared helpers, also used to check Gemini answers in aiService.js
+module.exports.helpers = { sameItem, daysUntil, pendingNames };
+
+Object.assign(module.exports, {
   recommendations,
   quantities,
   recipes,
   "generate-list": generateList,
   "waste-tips": wasteTips,
-};
+});
